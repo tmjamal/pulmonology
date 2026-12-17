@@ -1,0 +1,9 @@
+﻿{
+  "device_class": "spirometer",
+  "manufacturer": "Vyaire",
+  "model": "Vyntus",
+  "serial": "SN-001",
+  "patient": {"mrn": "MRN-1001", "family": "Doe", "given": "Jane", "birth_date": "1968-04-12", "sex": "F"},
+  "measurements": {"FVC": 3.1, "FEV1": 2.2, "FEV1_FVC": 0.71, "PEF": 6.5},
+  "units": {"FVC": "L", "FEV1": "L", "FEV1_FVC": "ratio", "PEF": "L/s"}
+}
