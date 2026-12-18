@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pulmohub"
+version = "0.2.0"
+description = "PulmoHub: vendor-neutral Pulmonology Department Information and Integration Platform"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.110",
+  "uvicorn>=0.29",
+  "sqlalchemy>=2.0",
+  "pydantic>=2.6",
+  "httpx>=0.27",
+  "pydicom>=2.4",
+  "reportlab>=4.0",
+  "python-multipart>=0.0.9",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+postgres = ["psycopg[binary]>=3.1"]
+
+[project.scripts]
+pulmohub = "pulmohub.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["pulmohub*", "edge*"]
+
+[tool.setuptools.package-data]
+pulmohub = ["web/*", "data/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

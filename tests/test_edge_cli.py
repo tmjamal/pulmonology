@@ -1,0 +1,31 @@
+import httpx
+
+from edge import gateway
+from pulmohub.cli import main
+from tests.conftest import spiro_csv
+
+
+def test_edge_buffers_when_server_down_then_forwards(tmp_path):
+    folder = tmp_path / "drop"; folder.mkdir()
+    (folder / "a.csv").write_bytes(spiro_csv())
+    sp = gateway.Spool(str(tmp_path / "sp"))
+    assert gateway.watch_once(sp, str(folder), {"adapter": "pulmohub-csv"}, set()) == 1
+    down = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(503)))
+    r = gateway.forward(sp, "http://x", "t", down)
+    assert r["retry_later"] == 1 and r["buffered"] == 1          # nothing lost while offline
+    up = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(202, json={})))
+    r = gateway.forward(sp, "http://x", "t", up)
+    assert r["sent"] == 1 and r["buffered"] == 0
+
+
+def test_edge_dedupes_same_file(tmp_path):
+    f = tmp_path / "a.csv"; f.write_bytes(spiro_csv())
+    sp = gateway.Spool(str(tmp_path / "sp"))
+    sp.add(f, {}); sp.add(f, {})
+    assert len(sp.items()) == 1
+
+
+def test_cli_init_db(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("PULMOHUB_DB_URL", f"sqlite:///{tmp_path}/t.db")
+    assert main(["init-db"]) == 0
+    assert "seeded" in capsys.readouterr().out
