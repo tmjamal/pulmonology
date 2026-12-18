@@ -251,6 +251,43 @@ def enable_device(did: int, body: Onboard, db: Session = Depends(get_db), p: Pri
     return {"id": d.id, "enabled": True}
 
 
+@router.get("/device-catalog")
+def device_catalog(p: Principal = Depends(current)):
+    """Devices known to PulmoHub, the routes that could carry their data and whether each route is verified."""
+    from .. import catalog
+    return catalog.summary()
+
+
+class FromCatalog(BaseModel):
+    key: str
+    serial: str
+    adapter: Optional[str] = None
+    location: str = ""
+    firmware: str = ""
+
+
+@router.post("/devices/from-catalog", status_code=201)
+def device_from_catalog(body: FromCatalog, db: Session = Depends(get_db),
+                        p: Principal = Depends(require("admin", "biomedical"))):
+    """Register a device using a catalog entry. It stays disabled until onboarding is recorded (DI-001)."""
+    from .. import catalog
+    c = catalog.get(body.key)
+    if not c:
+        raise HTTPException(404, "unknown catalog key")
+    route = next((r for r in c["routes"] if r["adapter"] == (body.adapter or c["routes"][0]["adapter"])), None)
+    if not route:
+        raise HTTPException(422, "adapter is not a listed route for this device")
+    if db.execute(select(Device).where(Device.serial == body.serial)).scalar_one_or_none():
+        raise HTTPException(409, "serial already registered")
+    d = Device(model=c["model"], vendor=c["vendor"], serial=body.serial, device_class=c["class"],
+               adapter=route["adapter"], location=body.location, firmware=body.firmware,
+               onboarding={"catalog_key": body.key, "route_verified": route["verified"], "needs": route["needs"]})
+    db.add(d)
+    db.flush()
+    audit.log(db, p.username, "device.create", "device", d.id, detail={"catalog": body.key})
+    return {"id": d.id, "enabled": d.enabled, "route_verified": route["verified"], "needs": route["needs"]}
+
+
 @router.get("/devices")
 def list_devices(db: Session = Depends(get_db), p: Principal = Depends(current)):
     return [{"id": d.id, "model": d.model, "vendor": d.vendor, "serial": d.serial, "class": d.device_class,

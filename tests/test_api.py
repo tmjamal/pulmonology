@@ -225,3 +225,17 @@ def test_fhir_and_waveform_tile(client):
     assert client.get("/api/v1/fhir/metadata").json()["resourceType"] == "CapabilityStatement"
     b = client.get("/api/v1/fhir/Observation?patient=1", headers=doc).json()
     assert b["total"] >= 3
+
+
+def test_device_catalog_lists_site_devices_and_is_honest(client):
+    admin = auth(client, "admin")
+    cat = {d["key"]: d for d in client.get("/api/v1/device-catalog", headers=admin).json()}
+    for k in ("mgc-ascentconnect", "vyaire-sentrysuite", "mgc-bodybox", "medisoft-hypair"):
+        assert k in cat
+        assert cat[k]["ready_for_clinical_use"] is False      # nothing vendor-specific is verified yet
+    assert cat["generic-imaging"]["ready_for_clinical_use"] is True or cat["generic-imaging"]["ready_to_try"]
+    r = client.post("/api/v1/devices/from-catalog", headers=admin,
+                    json={"key": "medisoft-hypair", "serial": "HYP-1"})
+    assert r.status_code == 201 and r.json()["enabled"] is False and r.json()["route_verified"] is False
+    assert client.post("/api/v1/devices/from-catalog", headers=admin,
+                       json={"key": "medisoft-hypair", "serial": "HYP-2", "adapter": "dicom"}).status_code == 422

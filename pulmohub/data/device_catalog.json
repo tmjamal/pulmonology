@@ -1,0 +1,64 @@
+{
+  "_note": "Routes marked verified=false are what the vendor class typically offers or what the site document states. None has been tested against a real device or vendor export. Confirm with the vendor and a sample file before enabling (DI-001).",
+  "devices": [
+    {"key": "mgc-ascentconnect", "vendor": "MGC Diagnostics", "model": "AscentConnect", "class": "pft_software",
+     "source": "site-document", "routes": [
+       {"adapter": "sqlsource", "how": "read-only SQL extraction of the Ascent database (PFT Data Aggregator)", "verified": false, "needs": "vendor permission and schema export (SRS Q10)"},
+       {"adapter": "hl7v2", "how": "HL7 ORU out of the vendor software if licensed", "verified": false, "needs": "vendor interface licence"}],
+     "evidence_only_fallback": true},
+    {"key": "vyaire-sentrysuite", "vendor": "Vyaire", "model": "SentrySuite", "class": "pft_software",
+     "source": "site-document", "routes": [
+       {"adapter": "sqlsource", "how": "read-only SQL extraction", "verified": false, "needs": "vendor permission and schema export"},
+       {"adapter": "hl7v2", "how": "HL7 ORU / GDT export if licensed", "verified": false, "needs": "vendor interface licence"}],
+     "evidence_only_fallback": true},
+    {"key": "mgc-bodybox", "vendor": "MGC Diagnostics", "model": "BodyBox", "class": "plethysmograph",
+     "source": "site-document", "routes": [
+       {"adapter": "sqlsource", "how": "via the PFT software database it reports into", "verified": false, "needs": "same as the PFT software above"},
+       {"adapter": "gdt", "how": "GDT export if the software offers it", "verified": false, "needs": "sample export"}],
+     "evidence_only_fallback": true},
+    {"key": "medisoft-hypair", "vendor": "Medisoft", "model": "HypAir", "class": "spirometer",
+     "source": "site-document", "quantity_at_site": 3, "routes": [
+       {"adapter": "gdt", "how": "GDT or file export from the vendor software", "verified": false, "needs": "sample export"},
+       {"adapter": "pulmohub-csv", "how": "CSV/file drop through the edge gateway", "verified": false, "needs": "sample export and column map"}],
+     "evidence_only_fallback": true},
+    {"key": "generic-spirometer", "vendor": "various", "model": "Spirometers (e.g. ndd EasyOne, Vitalograph, COSMED, Vyaire MicroLab)", "class": "spirometer",
+     "source": "example", "routes": [
+       {"adapter": "gdt", "how": "GDT export", "verified": false, "needs": "sample export"},
+       {"adapter": "hl7v2", "how": "HL7 ORU", "verified": false, "needs": "sample message"},
+       {"adapter": "pulmohub-csv", "how": "CSV file drop", "verified": false, "needs": "column map"}],
+     "evidence_only_fallback": true},
+    {"key": "generic-dlco-cpet", "vendor": "various", "model": "Gas-exchange / CPET systems", "class": "dlco_cpet",
+     "source": "example", "routes": [
+       {"adapter": "hl7v2", "how": "HL7 ORU", "verified": false, "needs": "sample message"},
+       {"adapter": "gdt", "how": "GDT export", "verified": false, "needs": "sample export"}],
+     "evidence_only_fallback": true},
+    {"key": "generic-feno", "vendor": "various", "model": "FeNO analysers (e.g. NIOX)", "class": "feno",
+     "source": "example", "routes": [
+       {"adapter": "hl7v2", "how": "HL7 ORU", "verified": false, "needs": "sample message"},
+       {"adapter": "pulmohub-csv", "how": "CSV export", "verified": false, "needs": "column map"}],
+     "evidence_only_fallback": true},
+    {"key": "generic-blood-gas", "vendor": "various", "model": "Blood gas analysers (e.g. Radiometer ABL, Werfen GEM)", "class": "abg",
+     "source": "example", "routes": [
+       {"adapter": "hl7v2", "how": "HL7 ORU via the middleware or LIS", "verified": false, "needs": "sample message and test codes"}],
+     "evidence_only_fallback": true},
+    {"key": "generic-psg", "vendor": "various", "model": "Polysomnography / sleep systems", "class": "psg",
+     "source": "example", "routes": [
+       {"adapter": "edf", "how": "EDF/EDF+ export of raw signals", "verified": false, "needs": "sample EDF"},
+       {"adapter": "hl7v2", "how": "HL7 for the scored summary", "verified": false, "needs": "sample message"}],
+     "evidence_only_fallback": true},
+    {"key": "generic-oximetry", "vendor": "various", "model": "Pulse oximeters / overnight oximetry", "class": "oximetry",
+     "source": "example", "routes": [
+       {"adapter": "edf", "how": "EDF export", "verified": false, "needs": "sample EDF"},
+       {"adapter": "pulmohub-csv", "how": "CSV export", "verified": false, "needs": "column map"}],
+     "evidence_only_fallback": true},
+    {"key": "generic-ventilator", "vendor": "various", "model": "Ventilators and home CPAP/NIV data platforms", "class": "ventilator",
+     "source": "example", "routes": [
+       {"adapter": "hl7v2", "how": "HL7 where the platform offers it", "verified": false, "needs": "sample message"},
+       {"adapter": "pulmohub-csv", "how": "report/data export", "verified": false, "needs": "column map"}],
+     "evidence_only_fallback": true},
+    {"key": "generic-imaging", "vendor": "various", "model": "CT, X-ray, bronchoscopy, EBUS, ultrasound", "class": "imaging",
+     "source": "example", "routes": [
+       {"adapter": "dicom", "how": "DICOM / DICOMweb STOW-RS", "verified": true, "needs": "DICOM conformance statement from the device"}],
+     "evidence_only_fallback": true}
+  ]
+}
