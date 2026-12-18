@@ -1,0 +1,25 @@
+{
+  "_note": "Starter mappings. Every entry is marked verified=false: confirm each code against the LOINC release and each UCUM unit before clinical use (SRS DF-009, FR-053). Local codes are generic names; vendor adapters add their own via /terminology.",
+  "mappings": [
+    {"local_code": "FVC",   "code": "19868-9", "display": "FVC",                 "ucum": "L",     "local_unit": "L"},
+    {"local_code": "FVC",   "code": "19868-9", "display": "FVC",                 "ucum": "L",     "local_unit": "mL", "factor": 0.001},
+    {"local_code": "FEV1",  "code": "20150-9", "display": "FEV1",                "ucum": "L",     "local_unit": "L"},
+    {"local_code": "FEV1",  "code": "20150-9", "display": "FEV1",                "ucum": "L",     "local_unit": "mL", "factor": 0.001},
+    {"local_code": "FEV1_FVC", "code": "19926-5", "display": "FEV1/FVC",         "ucum": "%",     "local_unit": "%"},
+    {"local_code": "PEF",   "code": "19935-6", "display": "PEF",                 "ucum": "L/s",   "local_unit": "L/s"},
+    {"local_code": "PEF",   "code": "19935-6", "display": "PEF",                 "ucum": "L/s",   "local_unit": "L/min", "factor": 0.0166666667},
+    {"local_code": "FEF2575", "code": "19927-3", "display": "FEF 25-75%",        "ucum": "L/s",   "local_unit": "L/s"},
+    {"local_code": "DLCO",  "code": "19911-7", "display": "DLCO",                "ucum": "mL/min/mm[Hg]", "local_unit": "mL/min/mmHg"},
+    {"local_code": "TLC",   "code": "19873-9", "display": "TLC",                 "ucum": "L",     "local_unit": "L"},
+    {"local_code": "RV",    "code": "20139-2", "display": "RV",                  "ucum": "L",     "local_unit": "L"},
+    {"local_code": "PH",    "code": "2744-1",  "display": "pH arterial",         "ucum": "[pH]",  "local_unit": ""},
+    {"local_code": "PACO2", "code": "2019-8",  "display": "pCO2 arterial",       "ucum": "mm[Hg]", "local_unit": "mmHg"},
+    {"local_code": "PACO2", "code": "2019-8",  "display": "pCO2 arterial",       "ucum": "mm[Hg]", "local_unit": "kPa", "factor": 7.50062},
+    {"local_code": "PAO2",  "code": "2703-7",  "display": "pO2 arterial",        "ucum": "mm[Hg]", "local_unit": "mmHg"},
+    {"local_code": "PAO2",  "code": "2703-7",  "display": "pO2 arterial",        "ucum": "mm[Hg]", "local_unit": "kPa", "factor": 7.50062},
+    {"local_code": "SPO2",  "code": "59408-5", "display": "SpO2 by pulse oximetry", "ucum": "%", "local_unit": "%"},
+    {"local_code": "FENO",  "code": "76411-9", "display": "FeNO",                "ucum": "[ppb]", "local_unit": "ppb"},
+    {"local_code": "AHI",   "code": "69990-0", "display": "Apnea hypopnea index", "ucum": "/h",   "local_unit": "/h"},
+    {"local_code": "ODI",   "code": "69985-0", "display": "Oxygen desaturation index", "ucum": "/h", "local_unit": "/h"}
+  ]
+}
