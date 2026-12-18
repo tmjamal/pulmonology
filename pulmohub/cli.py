@@ -54,8 +54,12 @@ def main(argv=None) -> int:
             return 2
         d = _db(s)
         with d.session() as db:
+            if db.execute(select(User).where(User.username == a.username)).scalar_one_or_none():
+                print(f"user {a.username!r} already exists; nothing changed", file=sys.stderr)
+                return 1
             db.add(User(username=a.username, password_hash=hash_password(pw), roles=roles))
             db.commit()
+        print(f"created user {a.username!r} with roles {roles}")
     elif a.cmd == "mllp":
         from .services import inbound, mllp
         d = _db(s)

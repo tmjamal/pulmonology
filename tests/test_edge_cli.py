@@ -29,3 +29,11 @@ def test_cli_init_db(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("PULMOHUB_DB_URL", f"sqlite:///{tmp_path}/t.db")
     assert main(["init-db"]) == 0
     assert "seeded" in capsys.readouterr().out
+
+
+def test_cli_create_user_twice_is_friendly(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("PULMOHUB_DB_URL", f"sqlite:///{tmp_path}/u.db")
+    monkeypatch.setattr("getpass.getpass", lambda prompt="": "a-long-enough-password")
+    assert main(["create-user", "admin", "--roles", "admin"]) == 0
+    assert main(["create-user", "admin", "--roles", "admin"]) == 1
+    assert "already exists" in capsys.readouterr().err
