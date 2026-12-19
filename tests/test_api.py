@@ -260,3 +260,8 @@ def test_manage_tab_flow_admin_creates_everything(client):
     s = client.post("/api/v1/destinations", headers=a, json={"name": "his", "kind": "hl7_mllp", "address": "h:2575"})
     assert s.status_code == 201
     assert client.get("/api/v1/patients?q=Ali", headers=a).json()[0]["mrn"] == "M9"
+
+
+def test_ui_is_served_uncached_and_has_manage_tab(client):
+    r = client.get("/")
+    assert r.status_code == 200 and "no-store" in r.headers["cache-control"] and "Manage" in r.text

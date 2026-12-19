@@ -34,6 +34,6 @@ def create_app(settings: Optional[Settings] = None, database: Optional[Database]
 
     @app.get("/", include_in_schema=False)
     def index():
-        return FileResponse(web) if web.exists() else JSONResponse({"name": "PulmoHub", "docs": "/docs"})
+        return FileResponse(web, headers={"Cache-Control": "no-store"}) if web.exists() else JSONResponse({"name": "PulmoHub", "docs": "/docs"})
 
     return app
