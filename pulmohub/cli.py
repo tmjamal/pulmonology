@@ -25,6 +25,9 @@ def main(argv=None) -> int:
     cu = sub.add_parser("create-user"); cu.add_argument("username"); cu.add_argument("--roles", required=True)
     sp = sub.add_parser("set-password"); sp.add_argument("username")
     sub.add_parser("seed-demo")
+    bk = sub.add_parser("backup"); bk.add_argument("out")
+    vb = sub.add_parser("verify-backup"); vb.add_argument("file")
+    rb = sub.add_parser("restore-backup"); rb.add_argument("file"); rb.add_argument("--to", required=True)
     ml = sub.add_parser("mllp"); ml.add_argument("--host", default="0.0.0.0"); ml.add_argument("--port", type=int, default=2575)
     sub.add_parser("outbox-worker")
     ed = sub.add_parser("edge"); ed.add_argument("folder"); ed.add_argument("--spool", default="./spool")
@@ -80,6 +83,29 @@ def main(argv=None) -> int:
             audit.log(db, "cli", "user.set_password", "user", u.id)
             db.commit()
         print(f"password updated for {a.username!r}")
+    elif a.cmd == "backup":
+        from . import backup
+        try:
+            r = backup.create(s, a.out)
+        except (NotImplementedError, FileNotFoundError) as e:
+            print(e, file=sys.stderr)
+            return 1
+        v = backup.verify(a.out)
+        print(r, "verified" if v["ok"] else f"VERIFY FAILED {v}")
+        return 0 if v["ok"] else 1
+    elif a.cmd == "verify-backup":
+        from . import backup
+        v = backup.verify(a.file)
+        print(v)
+        return 0 if v["ok"] else 1
+    elif a.cmd == "restore-backup":
+        from . import backup
+        try:
+            print(backup.restore(a.file, a.to))
+        except (ValueError, FileExistsError) as e:
+            print(e, file=sys.stderr)
+            return 1
+        print("Files are in the folder above. Point PULMOHUB_DB_URL, PULMOHUB_EVIDENCE_DIR and PULMOHUB_WAVEFORM_DIR at the restored copies, then start the server.")
     elif a.cmd == "seed-demo":
         from . import demo
         d = _db(s)

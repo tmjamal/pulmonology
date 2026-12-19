@@ -25,6 +25,8 @@ class Settings:
     min_cohort_size: int = field(default_factory=lambda: int(_env("MIN_COHORT", "10")))
     retention_years: int = field(default_factory=lambda: int(_env("RETENTION_YEARS", "10")))
     mllp_port: int = field(default_factory=lambda: int(_env("MLLP_PORT", "2575")))
+    max_failed_logins: int = field(default_factory=lambda: int(_env("MAX_FAILED_LOGINS", "5")))
+    lockout_minutes: int = field(default_factory=lambda: int(_env("LOCKOUT_MIN", "15")))
     auto_link_threshold: float = 0.98
     review_threshold: float = 0.80
     # background workers are off by default so tests and CLI stay deterministic

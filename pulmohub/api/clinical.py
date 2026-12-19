@@ -174,6 +174,13 @@ def alert_rule(body: RuleIn, db: Session = Depends(get_db), p: Principal = Depen
     return {"id": r.id, "approved": False}
 
 
+@router.get("/alert-rules")
+def list_rules(db: Session = Depends(get_db), p: Principal = Depends(require("admin", "safety_officer", "pulmonologist"))):
+    return [{"id": r.id, "name": r.name, "code": r.code, "op": r.op, "threshold": r.threshold, "unit": r.unit,
+             "role": r.role, "escalate_to_role": r.escalate_to_role, "escalate_after_min": r.escalate_after_min,
+             "approved_by": r.approved_by, "active": r.active} for r in db.execute(select(AlertRule)).scalars()]
+
+
 @router.post("/alert-rules/{rid}/approve")
 def approve_rule(rid: int, db: Session = Depends(get_db), p: Principal = Depends(require("safety_officer"))):
     """FR-051: a rule fires only after a named safety officer approves its threshold."""

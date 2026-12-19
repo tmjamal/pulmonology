@@ -21,6 +21,9 @@ class User(Base):
     roles: Mapped[list] = mapped_column(JSON, default=list)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    failed_attempts: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    locked_until: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    must_change_password: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
 
 
 class Patient(Base):

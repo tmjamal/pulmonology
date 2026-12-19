@@ -28,14 +28,45 @@ class Login(BaseModel):
 
 @router.post("/auth/login")
 def login(body: Login, request: Request, db: Session = Depends(get_db)):
+    from datetime import timedelta
+    from ..db import utcnow
     s = request.app.state.settings
     u = db.execute(select(User).where(User.username == body.username)).scalar_one_or_none()
+    now = utcnow()
+    if u and u.locked_until and u.locked_until > now:
+        audit.log(db, body.username, "login.locked")
+        db.commit()
+        raise HTTPException(423, "account temporarily locked after repeated failed sign-ins; try later or ask an administrator")
     if not u or not u.active or not verify_password(body.password, u.password_hash):
         audit.log(db, body.username, "login.failed")
+        if u:
+            u.failed_attempts = (u.failed_attempts or 0) + 1
+            if u.failed_attempts >= s.max_failed_logins:
+                u.locked_until, u.failed_attempts = now + timedelta(minutes=s.lockout_minutes), 0
+                audit.log(db, body.username, "login.lockout", "user", u.id)
         db.commit()
         raise HTTPException(401, "bad credentials")
+    u.failed_attempts, u.locked_until = 0, None
     audit.log(db, u.username, "login")
-    return {"token": make_token(s.secret, u.username, s.token_ttl_s), "roles": u.roles, "expires_in": s.token_ttl_s}
+    return {"token": make_token(s.secret, u.username, s.token_ttl_s), "roles": u.roles, "expires_in": s.token_ttl_s,
+            "must_change_password": bool(u.must_change_password), "username": u.username}
+
+
+class PwChange(BaseModel):
+    old_password: str
+    new_password: str
+
+
+@router.post("/auth/change-password")
+def change_password(body: PwChange, db: Session = Depends(get_db), p: Principal = Depends(current)):
+    u = db.execute(select(User).where(User.username == p.username)).scalar_one()
+    if not verify_password(body.old_password, u.password_hash):
+        raise HTTPException(403, "current password is wrong")
+    if len(body.new_password) < 12 or body.new_password == body.old_password:
+        raise HTTPException(422, "new password must be at least 12 characters and different from the old one")
+    u.password_hash, u.must_change_password = hash_password(body.new_password), False
+    audit.log(db, p.username, "user.change_password", "user", u.id)
+    return {"changed": True}
 
 
 class NewUser(BaseModel):
@@ -57,6 +88,55 @@ def create_user(body: NewUser, db: Session = Depends(get_db), p: Principal = Dep
     db.flush()
     audit.log(db, p.username, "user.create", "user", u.id, detail={"roles": body.roles})
     return {"id": u.id, "username": u.username, "roles": u.roles}
+
+
+@router.get("/users")
+def list_users(db: Session = Depends(get_db), p: Principal = Depends(require("admin", "auditor"))):
+    from ..db import utcnow
+    now = utcnow()
+    return [{"id": u.id, "username": u.username, "roles": u.roles, "active": u.active,
+             "locked": bool(u.locked_until and u.locked_until > now),
+             "must_change_password": bool(u.must_change_password)} for u in db.execute(select(User).order_by(User.id)).scalars()]
+
+
+class UserPatch(BaseModel):
+    active: Optional[bool] = None
+    roles: Optional[list[str]] = None
+    temp_password: Optional[str] = None
+    unlock: bool = False
+
+
+@router.patch("/users/{uid}")
+def patch_user(uid: int, body: UserPatch, db: Session = Depends(get_db), p: Principal = Depends(require("admin"))):
+    """Disable a leaver, change roles, set a temporary password (user must change it), or unlock."""
+    u = db.get(User, uid)
+    if not u:
+        raise HTTPException(404)
+    changes = {}
+    if body.active is not None:
+        if u.username == p.username and body.active is False:
+            raise HTTPException(422, "you cannot disable your own account")
+        u.active = body.active
+        changes["active"] = body.active
+    if body.roles is not None:
+        try:
+            validate_roles(body.roles)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        if u.username == p.username and "admin" not in body.roles:
+            raise HTTPException(422, "you cannot remove your own admin role")
+        changes["roles"] = {"old": u.roles, "new": body.roles}
+        u.roles = body.roles
+    if body.temp_password is not None:
+        if len(body.temp_password) < 12:
+            raise HTTPException(422, "temporary password must be at least 12 characters")
+        u.password_hash, u.must_change_password = hash_password(body.temp_password), True
+        changes["password"] = "reset"
+    if body.unlock:
+        u.locked_until, u.failed_attempts = None, 0
+        changes["unlocked"] = True
+    audit.log(db, p.username, "user.update", "user", uid, detail=changes)
+    return {"id": u.id, "username": u.username, "roles": u.roles, "active": u.active}
 
 
 class PatientIn(BaseModel):
@@ -89,12 +169,74 @@ def create_patient(body: PatientIn, db: Session = Depends(get_db),
 
 
 @router.get("/patients")
-def search_patients(q: str = Query(min_length=2), db: Session = Depends(get_db), p: Principal = Depends(current)):
-    like = f"%{q}%"
-    rows = db.execute(select(Patient).where(or_(Patient.family.ilike(like), Patient.given.ilike(like),
-                                                Patient.mrn.ilike(like))).limit(50)).scalars().all()
+def search_patients(q: str = "", db: Session = Depends(get_db), p: Principal = Depends(current)):
+    """With no query: the 50 most recent patients. With a query: match name or MRN."""
+    qry = select(Patient).order_by(Patient.id.desc()).limit(50)
+    if q.strip():
+        if len(q.strip()) < 2:
+            raise HTTPException(422, "type at least 2 characters")
+        like = f"%{q.strip()}%"
+        qry = select(Patient).where(or_(Patient.family.ilike(like), Patient.given.ilike(like),
+                                        Patient.mrn.ilike(like))).order_by(Patient.family).limit(50)
+    rows = db.execute(qry).scalars().all()
     audit.log(db, p.username, "patient.search", detail={"q": q, "n": len(rows)})
     return [_pat(x) for x in rows]
+
+
+@router.get("/patients/{pid}")
+def patient_chart(pid: int, db: Session = Depends(get_db), p: Principal = Depends(current)):
+    """Patient chart: demographics, orders, studies and report status."""
+    pt = db.get(Patient, pid)
+    if not pt:
+        raise HTTPException(404)
+    clinical(db, p, pid, "patient", pid)
+    from ..models import Report
+    audit.log(db, p.username, "patient.read", "patient", pid, pid)
+    orders_ = db.execute(select(Order).where(Order.patient_id == pid).order_by(Order.id.desc())).scalars().all()
+    studies = db.execute(select(Study).where(Study.patient_id == pid).order_by(Study.id.desc())).scalars().all()
+    reps = {}
+    for r in db.execute(select(Report).where(Report.study_id.in_([x.id for x in studies] or [0])).order_by(Report.version)).scalars():
+        reps[r.study_id] = {"id": r.id, "status": r.status, "version": r.version}
+    return {"patient": _pat(pt), "orders": [_ord(o) for o in orders_],
+            "studies": [{**_study(x), "report": reps.get(x.id)} for x in studies]}
+
+
+def _ord(o: Order) -> dict:
+    return {"id": o.id, "accession": o.accession, "modality": o.modality, "urgency": o.urgency, "status": o.status,
+            "scheduled_at": o.scheduled_at.isoformat() if o.scheduled_at else None, "room": o.room,
+            "duration_min": o.duration_min, "staff": o.staff, "unscheduled": o.unscheduled,
+            "patient_id": o.patient_id, "patient": f"{o.patient.family}, {o.patient.given}", "mrn": o.patient.mrn}
+
+
+@router.get("/orders")
+def list_orders(status: Optional[str] = None, day: Optional[date] = None, db: Session = Depends(get_db),
+                p: Principal = Depends(current)):
+    q = select(Order).order_by(Order.scheduled_at.is_(None), Order.scheduled_at, Order.id.desc()).limit(300)
+    if status:
+        q = q.where(Order.status == status)
+    rows = db.execute(q).scalars().all()
+    if day:
+        rows = [o for o in rows if o.scheduled_at and o.scheduled_at.date() == day]
+    audit.log(db, p.username, "order.list", detail={"status": status, "n": len(rows)})
+    return [_ord(o) for o in rows]
+
+
+class StatusIn(BaseModel):
+    status: str
+
+
+@router.post("/orders/{oid}/status")
+def order_status(oid: int, body: StatusIn, db: Session = Depends(get_db),
+                 p: Principal = Depends(require("admin", "scheduler", "technologist", "sleep_technologist",
+                                                 "respiratory_therapist", "pulmonologist"))):
+    o = db.get(Order, oid)
+    if not o:
+        raise HTTPException(404)
+    try:
+        orders.set_status(db, p.username, o, body.status)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    return _ord(o)
 
 
 class Correction(BaseModel):
@@ -205,7 +347,9 @@ async def upload(request: Request, file: UploadFile = File(...), adapter: Option
 
 
 def _study(s: Study) -> dict:
-    return {"id": s.id, "patient_id": s.patient_id, "modality": s.modality, "status": s.status,
+    pt = s.patient
+    return {"id": s.id, "patient_id": s.patient_id, "patient": f"{pt.family}, {pt.given}" if pt else "(not matched)",
+            "mrn": pt.mrn if pt else None, "modality": s.modality, "status": s.status,
             "evidence_only": s.evidence_only, "acquired_at": s.acquired_at.isoformat() if s.acquired_at else None,
             "accession": s.accession, "qc_flags": s.qc_flags, "stage_counts": s.stage_counts}
 
