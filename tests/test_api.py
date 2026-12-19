@@ -239,3 +239,24 @@ def test_device_catalog_lists_site_devices_and_is_honest(client):
     assert r.status_code == 201 and r.json()["enabled"] is False and r.json()["route_verified"] is False
     assert client.post("/api/v1/devices/from-catalog", headers=admin,
                        json={"key": "medisoft-hypair", "serial": "HYP-2", "adapter": "dicom"}).status_code == 422
+
+
+def test_manage_tab_flow_admin_creates_everything(client):
+    """The exact payload shapes the Manage tab sends."""
+    a = auth(client, "admin")
+    r = client.post("/api/v1/users", headers=a, json={"username": "doc2", "password": PW, "roles": ["pulmonologist"]})
+    assert r.status_code == 201
+    assert auth(client, "doc2")
+    p = client.post("/api/v1/patients", headers=a, json={"mrn": "M9", "family": "Ali", "given": "Sara",
+                                                          "birth_date": "1990-01-02", "sex": "female"})
+    assert p.status_code == 201
+    o = client.post("/api/v1/orders", headers=a, json={"patient_id": p.json()["id"], "modality": "PFT", "urgency": "routine"})
+    assert o.status_code == 201
+    d = client.post("/api/v1/devices/from-catalog", headers=a, json={"key": "medisoft-hypair", "serial": "H1", "location": "Lab 1"})
+    assert d.status_code == 201
+    e = client.post(f"/api/v1/devices/{d.json()['id']}/enable", headers=a,
+                    json={"sample_files_validated": True, "verified_by": "Admin"})
+    assert e.status_code == 200
+    s = client.post("/api/v1/destinations", headers=a, json={"name": "his", "kind": "hl7_mllp", "address": "h:2575"})
+    assert s.status_code == 201
+    assert client.get("/api/v1/patients?q=Ali", headers=a).json()[0]["mrn"] == "M9"

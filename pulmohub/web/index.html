@@ -20,13 +20,13 @@ button.alt{background:#fff;color:var(--b)}input,textarea,select{width:100%;paddi
 <div id="app"></div>
 <script>
 const $=s=>document.querySelector(s),api=(p,o={})=>fetch('/api/v1'+p,{...o,headers:{...(o.body&&!(o.body instanceof FormData)?{'Content-Type':'application/json'}:{}),...(tok?{Authorization:'Bearer '+tok}:{}),...(o.headers||{})}}).then(async r=>{if(r.status===401&&tok){logout();throw Error('Signed out')}const j=r.headers.get('content-type')?.includes('json')?await r.json():await r.text();if(!r.ok)throw Error(j.detail||r.statusText);return j});
-let tok=sessionStorage.getItem('t'),cur=null,esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-function logout(){tok=null;sessionStorage.removeItem('t');view()}
+let tok=sessionStorage.getItem('t'),roles=JSON.parse(sessionStorage.getItem('r')||'[]'),cur=null,esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function logout(){tok=null;roles=[];sessionStorage.removeItem('t');sessionStorage.removeItem('r');view()}
 function view(){tok?shell():loginView()}
 function loginView(){$('#app').innerHTML=`<section id=login><h2>Sign in to PulmoHub</h2><p><input id=u placeholder=Username autocomplete=username></p><p><input id=p type=password placeholder=Password autocomplete=current-password></p><button id=go>Sign in</button> <span id=err class=bad></span></section>`;
- $('#go').onclick=async()=>{try{const r=await api('/auth/login',{method:'POST',body:JSON.stringify({username:$('#u').value,password:$('#p').value})});tok=r.token;sessionStorage.setItem('t',tok);view()}catch(e){$('#err').textContent=e.message}}}
-function shell(){$('#app').innerHTML=`<header><h1>PulmoHub</h1><button class=alt id=out>Sign out</button></header><main><div><section><h2>Worklist <button class=alt id=rf>Refresh</button></h2><div id=wl></div></section><section style="margin-top:1rem"><h2>Open alerts</h2><div id=al></div></section><section style="margin-top:1rem"><h2>Upload device file</h2><input type=file id=fi><p><input id=ad placeholder="adapter (optional)"></p><button id=up>Upload</button> <span id=um></span></section></div><section id=det><p class=muted>Select a study.</p></section></main>`;
- $('#out').onclick=logout;$('#rf').onclick=load;$('#up').onclick=upload;load()}
+ $('#go').onclick=async()=>{try{const r=await api('/auth/login',{method:'POST',body:JSON.stringify({username:$('#u').value,password:$('#p').value})});tok=r.token;roles=r.roles;sessionStorage.setItem('t',tok);sessionStorage.setItem('r',JSON.stringify(roles));view()}catch(e){$('#err').textContent=e.message}}}
+function shell(){$('#app').innerHTML=`<header><h1>PulmoHub</h1><span class=muted style=color:#cfe6f5>${esc(roles.join(', '))}</span><button class=alt id=tw>Worklist</button><button class=alt id=tm>Manage</button><button class=alt id=out>Sign out</button></header><main id=mn><div><section><h2>Worklist <button class=alt id=rf>Refresh</button></h2><div id=wl></div></section><section style="margin-top:1rem"><h2>Open alerts</h2><div id=al></div></section><section style="margin-top:1rem"><h2>Upload device file</h2><input type=file id=fi><p><input id=ad placeholder="adapter (optional)"></p><button id=up>Upload</button> <span id=um></span></section></div><section id=det><p class=muted>Select a study.</p></section></main>`;
+ $('#out').onclick=logout;$('#rf').onclick=load;$('#up').onclick=upload;$('#tm').onclick=manage;$('#tw').onclick=shell;load()}
 async function load(){try{const s=await api('/studies');$('#wl').innerHTML='<table><tr><th>#<th>Modality<th>Status<th>Acquired</tr>'+s.map(x=>`<tr class=row data-id=${x.id}><td>${x.id}<td>${esc(x.modality)}${x.evidence_only?' <span class=tag>evidence</span>':''}<td>${esc(x.status)}<td>${esc((x.acquired_at||'').slice(0,16))}</tr>`).join('')+'</table>';
  document.querySelectorAll('tr.row').forEach(r=>r.onclick=()=>open_(+r.dataset.id))}catch(e){$('#wl').innerHTML=`<span class=bad>${esc(e.message)}</span>`}
  try{const a=await api('/alerts');$('#al').innerHTML=a.length?a.map(x=>`<p><b>${esc(x.kind)}</b> ${esc(x.message)} <button class=alt data-a=${x.id}>Acknowledge</button></p>`).join(''):'<span class=muted>None</span>';
@@ -50,5 +50,33 @@ async function report(sid){const el=$('#rp');let rs=[];try{rs=await api(`/studie
  $('#sg').onclick=async()=>{try{await save();await api(`/reports/${r.id}/sign`,{method:'POST'});report(sid);load()}catch(e){$('#rm').textContent=e.message}}}
 async function pdf(id){const r=await fetch(`/api/v1/reports/${id}/render?format=pdf`,{headers:{Authorization:'Bearer '+tok}});window.open(URL.createObjectURL(await r.blob()));return false}
 async function dl(e,a){e.preventDefault();const r=await fetch(a.href,{headers:{Authorization:'Bearer '+tok}});const w=window.open();w.document.write(await r.text());return false}
+
+const has=(...r)=>r.some(x=>roles.includes(x));
+const ALLROLES=['admin','pulmonologist','technologist','sleep_technologist','respiratory_therapist','clinician','scheduler','biomedical','researcher','registry','auditor','safety_officer'];
+function field(f){const id='f_'+f.k;if(f.t==='select')return `<p><label>${esc(f.l)}<select id=${id}>${f.o.map(o=>`<option value="${esc(o.v??o)}">${esc(o.l??o)}</option>`).join('')}</select></label></p>`;
+ if(f.t==='checks')return `<p>${esc(f.l)}<br>${f.o.map(o=>`<label style="display:inline-block;margin-right:.6rem"><input type=checkbox style="width:auto" data-k=${f.k} value="${o}"> ${o}</label>`).join('')}</p>`;
+ return `<p><label>${esc(f.l)}<input id=${id} type=${f.t||'text'} placeholder="${esc(f.p||'')}"></label></p>`}
+function card(id,title,fields,btn,fn){return `<section style="margin-bottom:1rem"><h2>${esc(title)}</h2>${fields.map(field).join('')}<button data-card=${id}>${esc(btn)}</button> <span id=m_${id}></span></section>`}
+function wire(id,fields,fn){const b=document.querySelector(`[data-card=${id}]`),m=$('#m_'+id);if(!b)return;b.onclick=async()=>{const v={};fields.forEach(f=>{if(f.t==='checks')v[f.k]=[...document.querySelectorAll(`[data-k=${f.k}]:checked`)].map(x=>x.value);else{const e=$('#f_'+f.k);v[f.k]=f.t==='number'?(e.value===''?null:+e.value):e.value}});
+ m.textContent='';try{const r=await fn(v);m.style.color='#1a7f37';m.textContent='Done'+(r&&r.id?' (id '+r.id+')':'');m.dataset.ok=1;return r}catch(e){m.style.color='#b42318';m.textContent=e.message}}}
+async function manage(){
+ const parts=[],wires=[];
+ const add=(id,title,fields,btn,fn)=>{parts.push(card(id,title,fields,btn));wires.push([id,fields,fn])};
+ if(has('admin'))add('user','Create user',[{k:'username',l:'Username'},{k:'password',l:'Password (12+ characters)',t:'password'},{k:'roles',l:'Roles',t:'checks',o:ALLROLES}],'Create user',v=>api('/users',{method:'POST',body:JSON.stringify(v)}));
+ if(has('admin','scheduler','technologist','clinician','pulmonologist'))add('pat','Create patient',[{k:'mrn',l:'MRN'},{k:'family',l:'Family name'},{k:'given',l:'Given name'},{k:'birth_date',l:'Birth date',t:'date'},{k:'sex',l:'Sex',t:'select',o:['male','female','other']},{k:'height_cm',l:'Height (cm)',t:'number'},{k:'weight_kg',l:'Weight (kg)',t:'number'}],'Create patient',v=>{Object.keys(v).forEach(k=>{if(v[k]===''||v[k]===null)delete v[k]});return api('/patients',{method:'POST',body:JSON.stringify(v)})});
+ if(has('admin','scheduler','clinician','pulmonologist'))add('ord','Create order',[{k:'patient_id',l:'Patient id (from the patient list below)',t:'number'},{k:'modality',l:'Modality',t:'select',o:['PFT','PSG','ABG','FENO','VENT','IMAGING','OTHER']},{k:'urgency',l:'Urgency',t:'select',o:['routine','urgent','stat']}],'Create order',v=>api('/orders',{method:'POST',body:JSON.stringify(v)}));
+ let cat=[];if(has('admin','biomedical')){try{cat=await api('/device-catalog')}catch(e){}
+  add('dev','Register device from catalog',[{k:'key',l:'Device',t:'select',o:cat.map(c=>({v:c.key,l:`${c.vendor} ${c.model}`}))},{k:'serial',l:'Serial number'},{k:'location',l:'Location'}],'Register device',v=>api('/devices/from-catalog',{method:'POST',body:JSON.stringify(v)}));
+  add('dst','Add destination (HIS / webhook)',[{k:'name',l:'Name'},{k:'kind',l:'Kind',t:'select',o:['hl7_mllp','fhir_rest','webhook']},{k:'address',l:'Address',p:'host:port or https://...'}],'Add destination',v=>api('/destinations',{method:'POST',body:JSON.stringify(v)}))}
+ if(has('admin','biomedical'))parts.push('<section id=devlist style="margin-bottom:1rem"></section>');
+ parts.push('<section id=patlist></section>');
+ $('#mn').style.gridTemplateColumns='minmax(320px,520px) 1fr';
+ $('#mn').innerHTML=`<div>${parts.join('')||'<section>Nothing to manage for your roles.</section>'}</div><div><section><h2>Patients <button class=alt id=pr>Refresh</button></h2><input id=ps placeholder="Search name or MRN (2+ letters)"><div id=pl></div></section></div>`;
+ wires.forEach(([id,f,fn])=>wire(id,f,async v=>{const r=await fn(v);refreshLists();return r}));
+ $('#ps').oninput=refreshLists;$('#pr').onclick=refreshLists;refreshLists()}
+async function refreshLists(){
+ const q=$('#ps')?$('#ps').value:'';if($('#pl')){if(q.length>=2){try{const p=await api('/patients?q='+encodeURIComponent(q));$('#pl').innerHTML='<table><tr><th>id<th>MRN<th>Name<th>DOB</tr>'+p.map(x=>`<tr><td>${x.id}<td>${esc(x.mrn)}<td>${esc(x.family+', '+x.given)}<td>${esc(x.birth_date)}</tr>`).join('')+'</table>'}catch(e){$('#pl').innerHTML=`<span class=bad>${esc(e.message)}</span>`}}else $('#pl').innerHTML='<span class=muted>Type at least 2 letters to search.</span>'}
+ if($('#devlist')){try{const d=await api('/devices');$('#devlist').innerHTML='<h2>Devices</h2><table><tr><th>id<th>Device<th>Serial<th>Status</tr>'+d.map(x=>`<tr><td>${x.id}<td>${esc(x.vendor+' '+x.model)}<td>${esc(x.serial)}<td>${x.enabled?'enabled':`<button class=alt data-en=${x.id}>Enable</button>`}</tr>`).join('')+'</table><p class=muted>Enable only after you have validated a sample export from the device.</p>';
+  document.querySelectorAll('[data-en]').forEach(b=>b.onclick=async()=>{const who=prompt('Enter your name to record that sample files were validated for this device');if(!who)return;try{await api(`/devices/${b.dataset.en}/enable`,{method:'POST',body:JSON.stringify({sample_files_validated:true,verified_by:who})});refreshLists()}catch(e){alert(e.message)}})}catch(e){}}}
 view();
 </script></html>
