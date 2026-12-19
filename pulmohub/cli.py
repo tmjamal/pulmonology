@@ -23,6 +23,7 @@ def main(argv=None) -> int:
     sv = sub.add_parser("serve"); sv.add_argument("--host", default="127.0.0.1"); sv.add_argument("--port", type=int, default=8000)
     sub.add_parser("init-db")
     cu = sub.add_parser("create-user"); cu.add_argument("username"); cu.add_argument("--roles", required=True)
+    sp = sub.add_parser("set-password"); sp.add_argument("username")
     ml = sub.add_parser("mllp"); ml.add_argument("--host", default="0.0.0.0"); ml.add_argument("--port", type=int, default=2575)
     sub.add_parser("outbox-worker")
     ed = sub.add_parser("edge"); ed.add_argument("folder"); ed.add_argument("--spool", default="./spool")
@@ -60,6 +61,24 @@ def main(argv=None) -> int:
             db.add(User(username=a.username, password_hash=hash_password(pw), roles=roles))
             db.commit()
         print(f"created user {a.username!r} with roles {roles}")
+    elif a.cmd == "set-password":
+        from .models import User
+        from .security import hash_password
+        pw = getpass.getpass("new password (12+ chars): ")
+        if len(pw) < 12 or pw != getpass.getpass("repeat: "):
+            print("password too short or the two entries differ", file=sys.stderr)
+            return 2
+        d = _db(s)
+        with d.session() as db:
+            u = db.execute(select(User).where(User.username == a.username)).scalar_one_or_none()
+            if not u:
+                print(f"no such user {a.username!r}", file=sys.stderr)
+                return 1
+            u.password_hash, u.active = hash_password(pw), True
+            from . import audit
+            audit.log(db, "cli", "user.set_password", "user", u.id)
+            db.commit()
+        print(f"password updated for {a.username!r}")
     elif a.cmd == "mllp":
         from .services import inbound, mllp
         d = _db(s)

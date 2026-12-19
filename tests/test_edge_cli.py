@@ -37,3 +37,18 @@ def test_cli_create_user_twice_is_friendly(tmp_path, monkeypatch, capsys):
     assert main(["create-user", "admin", "--roles", "admin"]) == 0
     assert main(["create-user", "admin", "--roles", "admin"]) == 1
     assert "already exists" in capsys.readouterr().err
+
+
+def test_cli_set_password_lets_user_log_in(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from pulmohub.api.app import create_app
+    from pulmohub.config import Settings
+    url = f"sqlite:///{tmp_path}/p.db"
+    monkeypatch.setenv("PULMOHUB_DB_URL", url)
+    monkeypatch.setattr("getpass.getpass", lambda prompt="": "first-password-123")
+    assert main(["create-user", "admin", "--roles", "admin"]) == 0
+    monkeypatch.setattr("getpass.getpass", lambda prompt="": "second-password-456")
+    assert main(["set-password", "admin"]) == 0
+    c = TestClient(create_app(Settings(db_url=url, evidence_dir=str(tmp_path / "e"), waveform_dir=str(tmp_path / "w"))))
+    assert c.post("/api/v1/auth/login", json={"username": "admin", "password": "first-password-123"}).status_code == 401
+    assert c.post("/api/v1/auth/login", json={"username": "admin", "password": "second-password-456"}).status_code == 200

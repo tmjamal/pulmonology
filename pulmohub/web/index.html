@@ -19,7 +19,7 @@ button.alt{background:#fff;color:var(--b)}input,textarea,select{width:100%;paddi
 <div class="banner">Software under validation. Not a certified medical device. Do not use for patient care decisions without local clinical safety sign-off.</div>
 <div id="app"></div>
 <script>
-const $=s=>document.querySelector(s),api=(p,o={})=>fetch('/api/v1'+p,{...o,headers:{...(o.body&&!(o.body instanceof FormData)?{'Content-Type':'application/json'}:{}),...(tok?{Authorization:'Bearer '+tok}:{}),...(o.headers||{})}}).then(async r=>{if(r.status===401){logout();throw Error('Signed out')}const j=r.headers.get('content-type')?.includes('json')?await r.json():await r.text();if(!r.ok)throw Error(j.detail||r.statusText);return j});
+const $=s=>document.querySelector(s),api=(p,o={})=>fetch('/api/v1'+p,{...o,headers:{...(o.body&&!(o.body instanceof FormData)?{'Content-Type':'application/json'}:{}),...(tok?{Authorization:'Bearer '+tok}:{}),...(o.headers||{})}}).then(async r=>{if(r.status===401&&tok){logout();throw Error('Signed out')}const j=r.headers.get('content-type')?.includes('json')?await r.json():await r.text();if(!r.ok)throw Error(j.detail||r.statusText);return j});
 let tok=sessionStorage.getItem('t'),cur=null,esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function logout(){tok=null;sessionStorage.removeItem('t');view()}
 function view(){tok?shell():loginView()}
