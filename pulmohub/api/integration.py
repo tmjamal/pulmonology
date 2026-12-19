@@ -157,6 +157,26 @@ def add_dest(body: DestIn, db: Session = Depends(get_db), p: Principal = Depends
     return {"id": d.id}
 
 
+@router.post("/destinations/{did}/test")
+def test_dest(did: int, db: Session = Depends(get_db), p: Principal = Depends(require("admin", "biomedical"))):
+    """TCP check of a destination. For http(s) addresses the port defaults to 443/80."""
+    from urllib.parse import urlparse
+    from ..services import devices as dsvc
+    d = db.get(Destination, did)
+    if not d:
+        raise HTTPException(404)
+    if d.kind == "hl7_mllp":
+        host, _, port = d.address.rpartition(":")
+    else:
+        u = urlparse(d.address)
+        host, port = u.hostname or "", str(u.port or (443 if u.scheme == "https" else 80))
+    if not host or not port.isdigit():
+        raise HTTPException(422, "destination address is not host:port or a URL")
+    r = dsvc.tcp_check(host, int(port))
+    audit.log(db, p.username, "destination.test", "destination", did, detail={"host": host, "port": port, **r})
+    return {**r, "host": host, "port": int(port)}
+
+
 @router.get("/interfaces")
 def interfaces(db: Session = Depends(get_db), p: Principal = Depends(require("admin", "biomedical"))):
     return {"outbox": distribution.monitor(db),

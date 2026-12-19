@@ -27,7 +27,7 @@ pulmohub mllp --port 2575 # HL7 listener
 pulmohub outbox-worker
 pulmohub edge ./dropfolder --url http://hub:8000 --token <token> --adapter pulmohub-csv
 ```
-Docker: `docker compose up` (set `PULMOHUB_SECRET`; put TLS in front).
+Hospital install: see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Docker: `docker compose up` (set `PULMOHUB_SECRET`; put TLS in front).
 
 ## Layout
 `pulmohub/adapters` parsers · `pulmohub/services` pipeline, reports, distribution · `pulmohub/api` FastAPI · `pulmohub/web` UI ·

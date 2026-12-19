@@ -290,11 +290,104 @@ def device_from_catalog(body: FromCatalog, db: Session = Depends(get_db),
 
 @router.get("/devices")
 def list_devices(db: Session = Depends(get_db), p: Principal = Depends(current)):
-    return [{"id": d.id, "model": d.model, "vendor": d.vendor, "serial": d.serial, "class": d.device_class,
-             "adapter": d.adapter, "mode": d.integration_mode, "enabled": d.enabled, "firmware": d.firmware,
-             "calibration_date": d.calibration_date.isoformat() if d.calibration_date else None,
-             "last_message_at": d.last_message_at.isoformat() if d.last_message_at else None}
-            for d in db.execute(select(Device)).scalars()]
+    from ..services import devices as dsvc
+    return [dsvc.health(db, d) for d in db.execute(select(Device).order_by(Device.id)).scalars()]
+
+
+@router.get("/devices/{did}")
+def device_detail(did: int, db: Session = Depends(get_db), p: Principal = Depends(require("admin", "biomedical"))):
+    from ..services import devices as dsvc
+    d = db.get(Device, did)
+    if not d:
+        raise HTTPException(404)
+    return dsvc.detail(db, d)
+
+
+class ConfigIn(BaseModel):
+    settings: dict
+    firmware: Optional[str] = None
+    supported_firmware: Optional[list[str]] = None
+    location: Optional[str] = None
+    clock_offset_s: Optional[float] = None
+
+
+@router.patch("/devices/{did}/config")
+def device_config(did: int, body: ConfigIn, db: Session = Depends(get_db),
+                  p: Principal = Depends(require("admin", "biomedical"))):
+    """Change connection settings and expected behaviour. Every change is audited with old and new values."""
+    from ..services import devices as dsvc
+    d = db.get(Device, did)
+    if not d:
+        raise HTTPException(404)
+    before = dsvc.config_of(d)
+    try:
+        after = dsvc.set_config(d, body.settings)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    for k in ("firmware", "supported_firmware", "location", "clock_offset_s"):
+        v = getattr(body, k)
+        if v is not None:
+            before[k], after[k] = getattr(d, k), v
+            setattr(d, k, v)
+    audit.log(db, p.username, "device.config", "device", did, detail={"before": before, "after": after})
+    return dsvc.detail(db, d)
+
+
+@router.post("/devices/{did}/disable")
+def disable_device(did: int, db: Session = Depends(get_db), p: Principal = Depends(require("admin", "biomedical"))):
+    d = db.get(Device, did)
+    if not d:
+        raise HTTPException(404)
+    d.enabled = False
+    audit.log(db, p.username, "device.disable", "device", did)
+    return {"id": did, "enabled": False}
+
+
+@router.post("/devices/{did}/test-connection")
+def device_test(did: int, db: Session = Depends(get_db), p: Principal = Depends(require("admin", "biomedical"))):
+    """TCP reachability check of the address saved for this device. Audited; admin only."""
+    from ..services import devices as dsvc
+    d = db.get(Device, did)
+    if not d:
+        raise HTTPException(404)
+    cfg = dsvc.config_of(d)
+    if not cfg["host"] or not cfg["port"]:
+        raise HTTPException(422, "save a host and port for this device first")
+    r = dsvc.tcp_check(cfg["host"], cfg["port"])
+    audit.log(db, p.username, "device.test_connection", "device", did, detail={"host": cfg["host"], "port": cfg["port"], **r})
+    return {**r, "host": cfg["host"], "port": cfg["port"]}
+
+
+@router.get("/system/status")
+def system_status(request: Request, db: Session = Depends(get_db), p: Principal = Depends(require("admin", "biomedical"))):
+    from ..services import devices as dsvc
+    return dsvc.system_status(db, request.app.state.settings)
+
+
+@router.get("/quarantine")
+def quarantine(db: Session = Depends(get_db), p: Principal = Depends(require("admin", "biomedical"))):
+    from ..models import EvidenceFile, QuarantineItem
+    rows = db.execute(select(QuarantineItem, EvidenceFile).join(EvidenceFile, EvidenceFile.id == QuarantineItem.evidence_id)
+                      .where(QuarantineItem.resolved.is_(False)).order_by(QuarantineItem.id.desc()).limit(200)).all()
+    return [{"id": q.id, "reason": q.reason, "file": e.original_name, "device_id": e.device_id,
+             "evidence_id": e.id, "at": q.created.isoformat()} for q, e in rows]
+
+
+class Note(BaseModel):
+    note: str = ""
+
+
+@router.post("/quarantine/{qid}/resolve")
+def quarantine_resolve(qid: int, body: Note, db: Session = Depends(get_db),
+                       p: Principal = Depends(require("admin", "biomedical"))):
+    """Mark as handled after you fixed the cause and re-sent the file. The original file is kept either way."""
+    from ..models import QuarantineItem
+    q = db.get(QuarantineItem, qid)
+    if not q:
+        raise HTTPException(404)
+    q.resolved = True
+    audit.log(db, p.username, "quarantine.resolve", "quarantine", qid, detail={"note": body.note})
+    return {"id": qid, "resolved": True}
 
 
 class CalIn(BaseModel):

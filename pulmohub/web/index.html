@@ -25,8 +25,8 @@ function logout(){tok=null;roles=[];sessionStorage.removeItem('t');sessionStorag
 function view(){tok?shell():loginView()}
 function loginView(){$('#app').innerHTML=`<section id=login><h2>Sign in to PulmoHub</h2><p><input id=u placeholder=Username autocomplete=username></p><p><input id=p type=password placeholder=Password autocomplete=current-password></p><button id=go>Sign in</button> <span id=err class=bad></span></section>`;
  $('#go').onclick=async()=>{try{const r=await api('/auth/login',{method:'POST',body:JSON.stringify({username:$('#u').value,password:$('#p').value})});tok=r.token;roles=r.roles;sessionStorage.setItem('t',tok);sessionStorage.setItem('r',JSON.stringify(roles));view()}catch(e){$('#err').textContent=e.message}}}
-function shell(){$('#app').innerHTML=`<header><h1>PulmoHub</h1><span class=muted style=color:#cfe6f5>${esc(roles.join(', '))}</span><button class=alt id=tw>Worklist</button><button class=alt id=tm>Manage</button><button class=alt id=out>Sign out</button></header><main id=mn><div><section><h2>Worklist <button class=alt id=rf>Refresh</button></h2><div id=wl></div></section><section style="margin-top:1rem"><h2>Open alerts</h2><div id=al></div></section><section style="margin-top:1rem"><h2>Upload device file</h2><input type=file id=fi><p><input id=ad placeholder="adapter (optional)"></p><button id=up>Upload</button> <span id=um></span></section></div><section id=det><p class=muted>Select a study.</p></section></main>`;
- $('#out').onclick=logout;$('#rf').onclick=load;$('#up').onclick=upload;$('#tm').onclick=manage;$('#tw').onclick=shell;load()}
+function shell(){$('#app').innerHTML=`<header><h1>PulmoHub</h1><span class=muted style=color:#cfe6f5>${esc(roles.join(', '))}</span><button class=alt id=tw>Worklist</button><button class=alt id=tm>Manage</button>${has("admin","biomedical")?'<button class=alt id=td>Devices &amp; system</button>':''}<button class=alt id=out>Sign out</button></header><main id=mn><div><section><h2>Worklist <button class=alt id=rf>Refresh</button></h2><div id=wl></div></section><section style="margin-top:1rem"><h2>Open alerts</h2><div id=al></div></section><section style="margin-top:1rem"><h2>Upload device file</h2><input type=file id=fi><p><input id=ad placeholder="adapter (optional)"></p><button id=up>Upload</button> <span id=um></span></section></div><section id=det><p class=muted>Select a study.</p></section></main>`;
+ $('#out').onclick=logout;$('#rf').onclick=load;$('#up').onclick=upload;$('#tm').onclick=manage;if($('#td'))$('#td').onclick=devicesView;$('#tw').onclick=shell;load()}
 async function load(){try{const s=await api('/studies');$('#wl').innerHTML='<table><tr><th>#<th>Modality<th>Status<th>Acquired</tr>'+s.map(x=>`<tr class=row data-id=${x.id}><td>${x.id}<td>${esc(x.modality)}${x.evidence_only?' <span class=tag>evidence</span>':''}<td>${esc(x.status)}<td>${esc((x.acquired_at||'').slice(0,16))}</tr>`).join('')+'</table>';
  document.querySelectorAll('tr.row').forEach(r=>r.onclick=()=>open_(+r.dataset.id))}catch(e){$('#wl').innerHTML=`<span class=bad>${esc(e.message)}</span>`}
  try{const a=await api('/alerts');$('#al').innerHTML=a.length?a.map(x=>`<p><b>${esc(x.kind)}</b> ${esc(x.message)} <button class=alt data-a=${x.id}>Acknowledge</button></p>`).join(''):'<span class=muted>None</span>';
@@ -78,5 +78,52 @@ async function refreshLists(){
  const q=$('#ps')?$('#ps').value:'';if($('#pl')){if(q.length>=2){try{const p=await api('/patients?q='+encodeURIComponent(q));$('#pl').innerHTML='<table><tr><th>id<th>MRN<th>Name<th>DOB</tr>'+p.map(x=>`<tr><td>${x.id}<td>${esc(x.mrn)}<td>${esc(x.family+', '+x.given)}<td>${esc(x.birth_date)}</tr>`).join('')+'</table>'}catch(e){$('#pl').innerHTML=`<span class=bad>${esc(e.message)}</span>`}}else $('#pl').innerHTML='<span class=muted>Type at least 2 letters to search.</span>'}
  if($('#devlist')){try{const d=await api('/devices');$('#devlist').innerHTML='<h2>Devices</h2><table><tr><th>id<th>Device<th>Serial<th>Status</tr>'+d.map(x=>`<tr><td>${x.id}<td>${esc(x.vendor+' '+x.model)}<td>${esc(x.serial)}<td>${x.enabled?'enabled':`<button class=alt data-en=${x.id}>Enable</button>`}</tr>`).join('')+'</table><p class=muted>Enable only after you have validated a sample export from the device.</p>';
   document.querySelectorAll('[data-en]').forEach(b=>b.onclick=async()=>{const who=prompt('Enter your name to record that sample files were validated for this device');if(!who)return;try{await api(`/devices/${b.dataset.en}/enable`,{method:'POST',body:JSON.stringify({sample_files_validated:true,verified_by:who})});refreshLists()}catch(e){alert(e.message)}})}catch(e){}}}
+
+const BADGE={ok:['#1a7f37','OK'],never_seen:['#9a6700','No data yet'],silent:['#bc4c00','Silent'],errors:['#b42318','Errors'],disabled:['#656d76','Disabled']};
+const FLAGS={firmware_not_supported:'Firmware not on supported list',calibration_overdue:'Calibration overdue',calibration_unknown:'No calibration recorded',no_network_address:'No network address saved'};
+const badge=s=>{const b=BADGE[s]||['#656d76',s];return `<span style="background:${b[0]};color:#fff;border-radius:10px;padding:0 .55rem;font-size:.8rem">${esc(b[1])}</span>`};
+async function devicesView(){
+ $('#mn').style.gridTemplateColumns='1fr';
+ $('#mn').innerHTML='<section id=sys>Loading system status...</section><section id=dvl>Loading devices...</section><section id=dvd style="display:none"></section>';
+ loadSys();loadDevs()}
+async function loadSys(){try{const s=await api('/system/status');const ok=x=>x?'<b style="color:#1a7f37">OK</b>':'<b class=bad>PROBLEM</b>';
+ $('#sys').innerHTML=`<h2>System <button class=alt id=sr>Refresh</button></h2><table>
+ <tr><th>Check<th>State<th>Note</tr>
+ ${s.listeners.map(l=>`<tr><td>${esc(l.name)} (port ${esc(l.port)})<td>${ok(l.reachable_from_server)}<td class=muted>${esc(l.note)}</tr>`).join('')}
+ <tr><td>Outbound queue<td>${ok(!s.outbox.possibly_stuck&&s.outbox.dead===0)}<td>${s.outbox.pending} pending, ${s.outbox.dead} failed. <span class=muted>${esc(s.outbox.note)}</span></tr>
+ <tr><td>Audit log integrity<td>${ok(s.audit_chain_ok)}<td></tr>
+ <tr><td>Disk free<td>${s.disk_free_percent==null?'?':ok(s.disk_free_percent>15)+' '+s.disk_free_percent+'%'}<td></tr>
+ <tr><td>Open alerts / quarantined files<td>${s.open_alerts} / ${s.quarantine_open}<td></tr></table>`;$('#sr').onclick=loadSys}catch(e){$('#sys').innerHTML=`<span class=bad>${esc(e.message)}</span>`}}
+async function loadDevs(){try{const d=await api('/devices');
+ $('#dvl').innerHTML=`<h2>Devices (${d.length}) <button class=alt id=dr>Refresh</button></h2>`+(d.length?`<table><tr><th>Status<th>Device<th>Serial<th>Location<th>Address<th>Last data<th>24h<th>Errors<th>Notes</tr>${d.map(x=>`<tr class=row data-d=${x.id}><td>${badge(x.status)}<td>${esc((x.vendor+' '+x.model).trim())}<td>${esc(x.serial)}<td>${esc(x.location)}<td>${x.config.host?esc(x.config.host+':'+(x.config.port||'')):'<span class=muted>-</span>'}<td>${esc((x.last_seen||'never').replace('T',' ').slice(0,16))}<td>${x.studies_24h}<td>${x.open_errors?'<b class=bad>'+x.open_errors+'</b>':0}<td class=muted>${x.flags.map(f=>esc(FLAGS[f]||f)).join('; ')}</tr>`).join('')}</table>`:'<span class=muted>No devices yet. Add one under Manage.</span>');
+ $('#dr').onclick=()=>{loadDevs();loadSys()};document.querySelectorAll('[data-d]').forEach(r=>r.onclick=()=>devDetail(+r.dataset.d))}catch(e){$('#dvl').innerHTML=`<span class=bad>${esc(e.message)}</span>`}}
+async function devDetail(id){const box=$('#dvd');box.style.display='block';box.innerHTML='Loading...';
+ try{const d=await api('/devices/'+id),c=d.config;
+ box.innerHTML=`<h2>${esc((d.vendor+' '+d.model).trim())} · ${esc(d.serial)} ${badge(d.status)}</h2>
+ ${d.flags.length?'<p class=bad>'+d.flags.map(f=>esc(FLAGS[f]||f)).join(' · ')+'</p>':''}
+ <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:.6rem">
+ <label>Host / IP<input id=c_host value="${esc(c.host)}"></label>
+ <label>Port<input id=c_port type=number value="${esc(c.port??'')}"></label>
+ <label>Protocol<select id=c_protocol>${['','hl7_mllp','http','dicom','sql','file_drop','serial','other'].map(p=>`<option ${p===c.protocol?'selected':''} value="${p}">${p||'(not set)'}</option>`).join('')}</select></label>
+ <label>Raise "silent" after (minutes without data)<input id=c_sil type=number value="${esc(c.expected_silence_min)}"></label>
+ <label>Calibration interval (days)<input id=c_cal type=number value="${esc(c.calibration_interval_days)}"></label>
+ <label>Location<input id=c_loc value="${esc(d.location)}"></label>
+ <label>Firmware installed<input id=c_fw value="${esc(d.firmware)}"></label>
+ <label>Supported firmware (comma separated, empty = any)<input id=c_sfw value="${esc((d.supported_firmware||[]).join(','))}"></label>
+ <label>Clock offset (seconds, device minus real time)<input id=c_clk type=number step=any value="${esc(d.clock_offset_s??0)}"></label></div>
+ <p><label>Notes<textarea id=c_notes rows=2>${esc(c.notes)}</textarea></label></p>
+ <p><button id=cs>Save settings</button> <button class=alt id=ct>Test connection</button> ${d.enabled?'<button class=alt id=cd>Disable device</button>':`<button class=alt id=ce>Enable device</button>`} <button class=alt id=cc>Close</button> <span id=cm></span></p>
+ <h2>Open errors</h2>${d.errors.length?'<table><tr><th>When<th>File<th>Reason<th></tr>'+d.errors.map(e=>`<tr><td>${esc(e.at.replace('T',' ').slice(0,16))}<td>${esc(e.file)}<td>${esc(e.reason)}<td><button class=alt data-q=${e.id}>Mark handled</button></tr>`).join('')+'</table><p class=muted>Fix the cause (register the device, add the firmware to the supported list, correct the export), re-send the file, then mark handled. The original file is always kept.</p>':'<span class=muted>None</span>'}
+ <h2 style="margin-top:1rem">Calibration history <button class=alt id=cal>Record passed calibration</button></h2>${d.calibrations.length?'<table><tr><th>When<th>Result<th>By</tr>'+d.calibrations.map(x=>`<tr><td>${esc(x.at.replace('T',' ').slice(0,16))}<td>${esc(x.result)}<td>${esc(x.by)}</tr>`).join('')+'</table>':'<span class=muted>None recorded</span>'}`;
+ const msg=(t,bad)=>{$('#cm').style.color=bad?'#b42318':'#1a7f37';$('#cm').textContent=t};
+ $('#cc').onclick=()=>box.style.display='none';
+ $('#cs').onclick=async()=>{try{const s={host:$('#c_host').value.trim(),port:$('#c_port').value===''?null:+$('#c_port').value,protocol:$('#c_protocol').value,expected_silence_min:+$('#c_sil').value,calibration_interval_days:+$('#c_cal').value,notes:$('#c_notes').value};
+   await api(`/devices/${id}/config`,{method:'PATCH',body:JSON.stringify({settings:s,location:$('#c_loc').value,firmware:$('#c_fw').value,supported_firmware:$('#c_sfw').value.split(',').map(x=>x.trim()).filter(Boolean),clock_offset_s:+$('#c_clk').value||0})});loadDevs();devDetail(id)}catch(e){msg(e.message,1)}};
+ $('#ct').onclick=async()=>{msg('Testing...');try{const r=await api(`/devices/${id}/test-connection`,{method:'POST'});r.ok?msg(`Reachable: ${r.host}:${r.port} answered in ${r.ms} ms (the port is open; this does not prove the device sends valid data)`):msg(`Cannot connect to ${r.host}:${r.port}: ${r.error}`,1)}catch(e){msg(e.message,1)}};
+ if($('#cd'))$('#cd').onclick=async()=>{if(confirm('Disable this device? New files from it will be quarantined.')){await api(`/devices/${id}/disable`,{method:'POST'});loadDevs();devDetail(id)}};
+ if($('#ce'))$('#ce').onclick=async()=>{const who=prompt('Enter your name to record that a sample export from this device was validated');if(!who)return;try{await api(`/devices/${id}/enable`,{method:'POST',body:JSON.stringify({sample_files_validated:true,verified_by:who})});loadDevs();devDetail(id)}catch(e){msg(e.message,1)}};
+ $('#cal').onclick=async()=>{try{await api(`/devices/${id}/calibrations`,{method:'POST',body:JSON.stringify({result:'pass'})});loadDevs();devDetail(id)}catch(e){msg(e.message,1)}};
+ document.querySelectorAll('[data-q]').forEach(b=>b.onclick=async()=>{await api(`/quarantine/${b.dataset.q}/resolve`,{method:'POST',body:JSON.stringify({note:'handled in console'})});loadDevs();loadSys();devDetail(id)});
+ box.scrollIntoView({behavior:'smooth'})}catch(e){box.innerHTML=`<span class=bad>${esc(e.message)}</span>`}}
 view();
 </script></html>

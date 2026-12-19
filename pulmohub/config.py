@@ -24,6 +24,7 @@ class Settings:
     share_link_ttl_days: int = field(default_factory=lambda: int(_env("SHARE_TTL_DAYS", "7")))
     min_cohort_size: int = field(default_factory=lambda: int(_env("MIN_COHORT", "10")))
     retention_years: int = field(default_factory=lambda: int(_env("RETENTION_YEARS", "10")))
+    mllp_port: int = field(default_factory=lambda: int(_env("MLLP_PORT", "2575")))
     auto_link_threshold: float = 0.98
     review_threshold: float = 0.80
     # background workers are off by default so tests and CLI stay deterministic

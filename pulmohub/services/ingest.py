@@ -104,6 +104,10 @@ def ingest_parsed(db: Session, settings: Settings, parsed: list[ParsedStudy], ev
         try:
             outcome, sid, reason = _persist(db, settings, p, ev, user, source, ctx)
         except _Reject as r:
+            if p.device_serial:
+                dv = db.execute(select(Device).where(Device.serial == p.device_serial)).scalar_one_or_none()
+                if dv:
+                    ev.device_id = dv.id
             _quarantine(db, ev, str(r), source)
             res.status, res.reasons = "quarantined", res.reasons + [str(r)]
             continue

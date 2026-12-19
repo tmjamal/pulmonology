@@ -34,6 +34,22 @@ class Database:
     def create_all(self) -> None:
         from . import models  # noqa: F401  (register tables)
         Base.metadata.create_all(self.engine)
+        self._add_missing_columns()
+
+    def _add_missing_columns(self) -> None:
+        """Tiny forward-only migration: add nullable columns that newer code expects.
+        Not a replacement for Alembic; it never alters or drops anything."""
+        from sqlalchemy import inspect, text
+        insp = inspect(self.engine)
+        with self.engine.begin() as conn:
+            for table in Base.metadata.sorted_tables:
+                if not insp.has_table(table.name):
+                    continue
+                have = {c["name"] for c in insp.get_columns(table.name)}
+                for col in table.columns:
+                    if col.name not in have and col.nullable and not col.primary_key:
+                        ddl = col.type.compile(self.engine.dialect)
+                        conn.execute(text(f'ALTER TABLE "{table.name}" ADD COLUMN "{col.name}" {ddl}'))
 
     def session(self):
         return self.Session()

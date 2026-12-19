@@ -77,6 +77,7 @@ class Device(Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     onboarding: Mapped[dict] = mapped_column(JSON, default=dict)  # DI-001 record
     last_message_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    config: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)  # host, port, protocol, silence limit ...
 
 
 class DeviceCalibration(Base):
