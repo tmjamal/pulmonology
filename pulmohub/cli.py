@@ -24,6 +24,7 @@ def main(argv=None) -> int:
     sub.add_parser("init-db")
     cu = sub.add_parser("create-user"); cu.add_argument("username"); cu.add_argument("--roles", required=True)
     sp = sub.add_parser("set-password"); sp.add_argument("username")
+    sub.add_parser("seed-demo")
     ml = sub.add_parser("mllp"); ml.add_argument("--host", default="0.0.0.0"); ml.add_argument("--port", type=int, default=2575)
     sub.add_parser("outbox-worker")
     ed = sub.add_parser("edge"); ed.add_argument("folder"); ed.add_argument("--spool", default="./spool")
@@ -79,6 +80,12 @@ def main(argv=None) -> int:
             audit.log(db, "cli", "user.set_password", "user", u.id)
             db.commit()
         print(f"password updated for {a.username!r}")
+    elif a.cmd == "seed-demo":
+        from . import demo
+        d = _db(s)
+        with d.session() as db:
+            print(demo.seed(db, s))
+            db.commit()
     elif a.cmd == "mllp":
         from .services import inbound, mllp
         d = _db(s)

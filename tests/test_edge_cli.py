@@ -52,3 +52,13 @@ def test_cli_set_password_lets_user_log_in(tmp_path, monkeypatch):
     c = TestClient(create_app(Settings(db_url=url, evidence_dir=str(tmp_path / "e"), waveform_dir=str(tmp_path / "w"))))
     assert c.post("/api/v1/auth/login", json={"username": "admin", "password": "first-password-123"}).status_code == 401
     assert c.post("/api/v1/auth/login", json={"username": "admin", "password": "second-password-456"}).status_code == 200
+
+
+def test_seed_demo_creates_viewable_study_and_is_repeatable(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("PULMOHUB_DB_URL", f"sqlite:///{tmp_path}/d.db")
+    monkeypatch.setenv("PULMOHUB_EVIDENCE_DIR", str(tmp_path / "e"))
+    monkeypatch.setenv("PULMOHUB_WAVEFORM_DIR", str(tmp_path / "w"))
+    assert main(["seed-demo"]) == 0
+    assert "ingested" in capsys.readouterr().out
+    assert main(["seed-demo"]) == 0
+    assert "duplicate" in capsys.readouterr().out      # second run adds nothing
