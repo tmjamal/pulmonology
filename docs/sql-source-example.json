@@ -1,0 +1,12 @@
+{
+  "_comment": "PLACEHOLDER names only. The real Ascent/ExpAir schema is NOT shipped (SRS open question Q10): get vendor permission and a schema export, then map the columns. Use a read-only database account.",
+  "name": "ascent-site-a",
+  "url": "mssql+pyodbc://readonly_user:CHANGE_ME@HOST/ASCENT?driver=ODBC+Driver+18+for+SQL+Server",
+  "query": "SELECT test_id, mrn, family, given, dob, test_time, param, value, unit FROM results WHERE test_time > :since ORDER BY test_time LIMIT :limit",
+  "columns": {"mrn": "mrn", "family": "family", "given": "given", "dob": "dob", "code": "param", "value": "value",
+              "unit": "unit", "exam_time": "test_time"},
+  "key_column": "test_id",
+  "watermark_column": "test_time",
+  "modality": "PFT",
+  "batch_limit": 200
+}

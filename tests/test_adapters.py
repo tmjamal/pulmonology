@@ -21,3 +21,7 @@ def test_cpap():
     csv = "spo2,ahi,leak\n94,5.2,12\n93,6.1,15\n"
     s = a.to_canonical({"device_class": "cpap", "csv": csv, "patient": {"mrn": "789"}})
     assert len(s.observations) == 6
+
+def test_device_adapter_is_importable_from_base():
+    from pulmohub.adapters.base import DeviceAdapter
+    assert DeviceAdapter is not None

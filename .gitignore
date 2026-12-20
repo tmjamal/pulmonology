@@ -1,9 +1,11 @@
-﻿.venv/
 __pycache__/
 *.pyc
-*.db
-evidence/
-outbox/
-data/
-.env
 .pytest_cache/
+*.egg-info/
+*.db
+data/
+spool/
+.env
+node_modules/
+pulmonology/
+.pytest_tmp/

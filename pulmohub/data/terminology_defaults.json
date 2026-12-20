@@ -1,0 +1,10 @@
+{
+  "mappings": [
+    {"local_code": "FVC",  "code": "19868-9", "display": "Forced vital capacity", "local_unit": "L",  "ucum": "L", "factor": 1.0},
+    {"local_code": "FVC",  "code": "19868-9", "display": "Forced vital capacity", "local_unit": "mL", "ucum": "L", "factor": 0.001},
+    {"local_code": "FEV1", "code": "20150-9", "display": "FEV1", "local_unit": "L",  "ucum": "L", "factor": 1.0},
+    {"local_code": "FEV1", "code": "20150-9", "display": "FEV1", "local_unit": "mL", "ucum": "L", "factor": 0.001},
+    {"local_code": "FEV1_FVC", "code": "19926-5", "display": "FEV1/FVC ratio", "local_unit": "", "ucum": "%", "factor": 1.0},
+    {"local_code": "DLCO", "code": "19911-7", "display": "Diffusing capacity", "local_unit": "", "ucum": "mL/min/mmHg", "factor": 1.0}
+  ]
+}

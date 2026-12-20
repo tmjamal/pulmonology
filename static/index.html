@@ -1,0 +1,144 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PulmoHub - Pulmonology Integration Platform</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans">
+  <header class="border-b border-slate-800 px-6 py-4 flex flex-wrap justify-between items-center gap-4">
+    <div>
+      <h1 class="text-xl font-bold tracking-tight text-sky-400">PulmoHub</h1>
+      <p class="text-xs text-slate-400">Vendor-Neutral Pulmonology Integration &amp; Research Platform</p>
+    </div>
+    <div class="flex gap-2">
+      <a href="/api/research/export?fmt=csv" class="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs font-medium">Export Research CSV</a>
+      <a href="/api/research/export?fmt=parquet" class="px-3 py-1.5 rounded bg-sky-600 hover:bg-sky-500 text-xs font-medium">Export Parquet</a>
+      <a href="/docs" target="_blank" class="px-3 py-1.5 rounded border border-slate-700 hover:bg-slate-800 text-xs font-medium">OpenAPI / FHIR Docs</a>
+    </div>
+  </header>
+  <main class="max-w-7xl mx-auto p-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <section class="lg:col-span-1 space-y-6">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <h2 class="text-sm font-semibold mb-3 text-slate-200">Department Worklist</h2>
+        <div id="worklist" class="space-y-2"></div>
+      </div>
+      <form id="ingestForm" class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+        <h2 class="text-sm font-semibold text-slate-200">Edge Device Ingest</h2>
+        <input name="mrn" required placeholder="MRN (e.g. MRN-20055)" class="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-sm" />
+        <input name="full_name" required placeholder="Patient Name" class="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-sm" />
+        <input name="device_name" placeholder="Device (e.g. Vyaire Vyntus / EDF+ PSG)" class="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-sm" />
+        <input name="file" type="file" required class="w-full text-xs text-slate-400" />
+        <button type="submit" class="w-full py-2 rounded bg-sky-600 hover:bg-sky-500 text-sm font-semibold">Ingest &amp; Hash Evidence</button>
+        <p id="ingestStatus" class="text-xs text-emerald-400"></p>
+      </form>
+    </section>
+    <section class="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-5">
+      <div class="flex flex-wrap justify-between items-start gap-2">
+        <div>
+          <h2 id="studyTitle" class="text-lg font-semibold">Select a study</h2>
+          <p id="studyMeta" class="text-xs text-slate-400"></p>
+        </div>
+        <div class="flex gap-2 items-center">
+          <span id="qcBadge" class="px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-800">QC: -</span>
+          <a id="fhirLink" href="#" target="_blank" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs">FHIR R4 JSON</a>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+        <div class="bg-slate-950 border border-slate-800 rounded-lg p-3">
+          <div class="text-xs text-slate-400">FEV1 (L)</div>
+          <div id="mFev1" class="text-lg font-bold text-sky-400">-</div>
+        </div>
+        <div class="bg-slate-950 border border-slate-800 rounded-lg p-3">
+          <div class="text-xs text-slate-400">FVC (L)</div>
+          <div id="mFvc" class="text-lg font-bold text-sky-400">-</div>
+        </div>
+        <div class="bg-slate-950 border border-slate-800 rounded-lg p-3">
+          <div class="text-xs text-slate-400">FEV1/FVC</div>
+          <div id="mRatio" class="text-lg font-bold text-emerald-400">-</div>
+        </div>
+        <div class="bg-slate-950 border border-slate-800 rounded-lg p-3">
+          <div class="text-xs text-slate-400">Pattern</div>
+          <div id="mPattern" class="text-xs font-semibold mt-1.5 text-amber-300">-</div>
+        </div>
+      </div>
+      <div class="bg-slate-950 border border-slate-800 rounded-lg p-4">
+        <h3 class="text-xs font-semibold text-slate-400 mb-2">Flow-Volume Loop (L/s vs L)</h3>
+        <canvas id="flowChart" height="110"></canvas>
+      </div>
+      <div class="space-y-2">
+        <label class="text-xs font-semibold text-slate-400">Physician Report &amp; Electronic Signature</label>
+        <p id="deviceInterp" class="text-xs text-slate-400 italic"></p>
+        <textarea id="reportText" rows="3" placeholder="Enter clinical interpretation..." class="w-full p-3 rounded bg-slate-950 border border-slate-700 text-sm"></textarea>
+        <div class="flex gap-2">
+          <input id="physicianName" placeholder="Signing Physician" class="flex-1 px-3 py-2 rounded bg-slate-950 border border-slate-700 text-sm" />
+          <button onclick="signCurrent()" class="px-4 py-2 rounded bg-emerald-600 hover:bg-emerald-500 text-sm font-semibold">Sign Report</button>
+        </div>
+      </div>
+    </section>
+  </main>
+  <script>
+    let studies = [], currentId = null, chart = null;
+    async function loadStudies() {
+      const res = await fetch('/api/studies');
+      studies = await res.json();
+      const wl = document.getElementById('worklist');
+      wl.innerHTML = studies.map(s => `
+        <button onclick="selectStudy(${s.id})" class="w-full text-left p-3 rounded-lg border ${s.id === currentId ? 'border-sky-500 bg-slate-800' : 'border-slate-800 bg-slate-950 hover:bg-slate-800'}">
+          <div class="flex justify-between text-sm font-medium">
+            <span>${s.patient_name}</span>
+            <span class="text-xs text-sky-400">${s.modality}</span>
+          </div>
+          <div class="text-xs text-slate-400">${s.mrn} • ${s.accession_number} • ${s.status}</div>
+        </button>
+      `).join('');
+      if (studies.length && !currentId) selectStudy(studies[0].id);
+    }
+    function selectStudy(id) {
+      currentId = id;
+      const s = studies.find(x => x.id === id);
+      if (!s) return;
+      document.getElementById('studyTitle').textContent = `${s.patient_name} (${s.mrn})`;
+      document.getElementById('studyMeta').textContent = `${s.accession_number} • ${s.device_name} • Status: ${s.status}`;
+      document.getElementById('qcBadge').textContent = `ATS/ERS QC: ${s.qc_grade || 'N/A'}`;
+      document.getElementById('fhirLink').href = `/fhir/R4/DiagnosticReport/${s.id}`;
+      document.getElementById('mFev1').textContent = s.measurements?.fev1_l ?? '-';
+      document.getElementById('mFvc').textContent = s.measurements?.fvc_l ?? '-';
+      document.getElementById('mRatio').textContent = s.measurements?.fev1_fvc_ratio ?? '-';
+      document.getElementById('mPattern').textContent = s.pattern || '-';
+      document.getElementById('deviceInterp').textContent = s.device_interpretation ? `Device note: ${s.device_interpretation}` : '';
+      document.getElementById('reportText').value = s.physician_report || '';
+      const wf = s.waveform_data || {};
+      const ctx = document.getElementById('flowChart').getContext('2d');
+      if (chart) chart.destroy();
+      chart = new Chart(ctx, {
+        type: 'line',
+        data: { labels: wf.volume_l || [], datasets: [{ label: 'Flow (L/s)', data: wf.flow_l_s || [], borderColor: '#38bdf8', backgroundColor: 'rgba(56,189,248,0.15)', fill: true, tension: 0.35 }] },
+        options: { responsive: true, scales: { x: { title: { display: true, text: 'Volume (L)' } }, y: { title: { display: true, text: 'Flow (L/s)' } } } }
+      });
+    }
+    async function signCurrent() {
+      if (!currentId) return;
+      const physician_name = document.getElementById('physicianName').value.trim();
+      const report_text = document.getElementById('reportText').value.trim();
+      if (!physician_name || !report_text) return alert('Enter physician name and report text.');
+      const res = await fetch(`/api/studies/${currentId}/sign`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ physician_name, report_text })
+      });
+      if (!res.ok) return alert((await res.json()).detail);
+      await loadStudies(); selectStudy(currentId);
+    }
+    document.getElementById('ingestForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const res = await fetch('/api/ingest', { method: 'POST', body: new FormData(e.target) });
+      const data = await res.json();
+      document.getElementById('ingestStatus').textContent = `Ingested ${data.accession_number} (SHA-256: ${data.sha256.slice(0,12)}...)`;
+      e.target.reset(); await loadStudies();
+    });
+    loadStudies();
+  </script>
+</body>
+</html>

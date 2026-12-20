@@ -1,0 +1,22 @@
+# Put a TLS-terminating reverse proxy in front of this (NFR/SEC: TLS is a deployment responsibility).
+services:
+  api:
+    build: .
+    environment:
+      PULMOHUB_ENV: prod
+      PULMOHUB_SECRET: ${PULMOHUB_SECRET:?set a long random secret}
+      PULMOHUB_DB_URL: sqlite:////data/pulmohub.db
+    volumes: [pulmohub-data:/data]
+    ports: ["127.0.0.1:8000:8000"]
+  mllp:
+    build: .
+    command: ["pulmohub", "mllp", "--port", "2575"]
+    environment: {PULMOHUB_DB_URL: "sqlite:////data/pulmohub.db", PULMOHUB_EVIDENCE_DIR: /data/evidence, PULMOHUB_WAVEFORM_DIR: /data/waveforms}
+    volumes: [pulmohub-data:/data]
+    ports: ["2575:2575"]
+  outbox:
+    build: .
+    command: ["pulmohub", "outbox-worker"]
+    environment: {PULMOHUB_DB_URL: "sqlite:////data/pulmohub.db"}
+    volumes: [pulmohub-data:/data]
+volumes: {pulmohub-data: {}}
